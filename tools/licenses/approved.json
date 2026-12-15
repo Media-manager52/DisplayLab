@@ -1,0 +1,30 @@
+{
+  "comment": "Licences of everything compiled into the DisplayLab binary, reviewed by hand. tools/licenses/check.py fails when a dependency is missing here or declares another licence. All are compatible with AGPL-3.0-only.",
+  "allowed": [
+    "MIT",
+    "ISC",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "Apache-2.0",
+    "blessing"
+  ],
+  "go": {
+    "github.com/coder/websocket": "ISC",
+    "github.com/dustin/go-humanize": "MIT",
+    "github.com/google/uuid": "BSD-3-Clause",
+    "github.com/mattn/go-isatty": "MIT",
+    "github.com/ncruces/go-strftime": "MIT",
+    "github.com/remyoudompheng/bigfft": "BSD-3-Clause",
+    "golang.org/x/sys": "BSD-3-Clause",
+    "modernc.org/libc": "BSD-3-Clause",
+    "modernc.org/mathutil": "BSD-3-Clause",
+    "modernc.org/memory": "BSD-3-Clause",
+    "modernc.org/sqlite": "BSD-3-Clause AND blessing AND MIT",
+    "rsc.io/qr": "BSD-3-Clause"
+  },
+  "npm": {
+    "react": "MIT",
+    "react-dom": "MIT",
+    "scheduler": "MIT"
+  }
+}

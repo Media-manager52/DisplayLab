@@ -1,0 +1,23 @@
+# Web build and tooling
+/web/node_modules/
+/web/playwright-report/
+/web/test-results/
+/web/blob-report/
+
+# The web UI is built into the Go binary; only the placeholder is tracked.
+/internal/webui/dist/*
+!/internal/webui/dist/.gitkeep
+
+# Release artefacts and local builds
+/dist/
+/displaylab
+/displaylab.exe
+
+# Go test and profiling output
+*.test
+*.out
+*.prof
+
+# Python
+__pycache__/
+.venv/

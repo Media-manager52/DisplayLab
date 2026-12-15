@@ -1,0 +1,7 @@
+# Pinned environment for tools/golden/generate.py: Python 3.13 on Linux x86-64.
+# CI installs it with --require-hashes, regenerates the golden files and fails
+# on any difference.
+colour-science==0.4.7 \
+    --hash=sha256:fe2383d86e507fc11a4b5206ff31a7399031e0dce527e22ec06eeb491d45d9a7
+numpy==2.5.5 \
+    --hash=sha256:824025655df929268bfe6b47ed91a00d14209a6f760847cf150be446829e1ce4

@@ -1,0 +1,197 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  GO_VERSION: "1.27.5"
+  NODE_VERSION: "22.23.5"
+  PYTHON_VERSION: "3.13"
+  GOTOOLCHAIN: local
+
+jobs:
+  go:
+    name: Go (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: go.sum
+      - name: Module files are tidy and verified
+        run: |
+          go mod verify
+          go mod tidy -diff
+      - name: gofmt
+        run: |
+          unformatted="$(git ls-files -z '*.go' | xargs -0 gofmt -l)"
+          if [ -n "$unformatted" ]; then echo "Not gofmt-formatted:"; echo "$unformatted"; exit 1; fi
+      - name: go vet
+        run: go vet ./...
+      - name: staticcheck
+        if: runner.os == 'Linux'
+        run: go tool staticcheck ./...
+      - name: Tests with the race detector
+        run: go test -race -count=1 ./...
+      - name: Fuzz each parser briefly
+        if: runner.os == 'Linux'
+        run: |
+          fuzz() { go test -run '^$' -fuzz "^$1\$" -fuzztime 20s "$2"; }
+          fuzz FuzzDecodeJSON ./internal/api
+          fuzz FuzzCleanName ./internal/auth
+          fuzz FuzzDurationJSON ./internal/duration
+          fuzz FuzzNewGreyPattern ./internal/device
+          fuzz FuzzCCT ./internal/colorcore
+          fuzz FuzzLabAndDeltaE ./internal/colorcore
+      - name: Build without cgo
+        env:
+          CGO_ENABLED: "0"
+        run: go build -trimpath -o "$RUNNER_TEMP/displaylab-nocgo$(go env GOEXE)" ./cmd/displaylab
+
+  web:
+    name: Web UI
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci --ignore-scripts
+      - name: Type check (strict)
+        run: npm run typecheck
+      - name: ESLint
+        run: npm run lint
+      - name: Unit tests (Vitest)
+        run: npm test
+      - name: Build
+        run: npm run build
+      - name: Audit shipped dependencies
+        run: npm audit --omit=dev --audit-level=low
+      - name: Audit development dependencies
+        run: npm audit --audit-level=high
+
+  golden:
+    name: Golden files are reproducible
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Install the pinned colour-science environment
+        run: |
+          python -m pip install --require-hashes --only-binary :all: -r tools/golden/requirements.txt
+      - name: Regenerate and compare
+        run: |
+          mkdir -p "$RUNNER_TEMP/committed"
+          cp testdata/golden/*.json "$RUNNER_TEMP/committed/"
+          python tools/golden/generate.py
+          # Tabulated data must match exactly; computed numbers within 1e-9 relative.
+          git diff --exit-code -- internal/colorcore/cmf_cie1931_data.go
+          python tools/golden/compare.py "$RUNNER_TEMP/committed" testdata/golden
+      - name: Icons are reproducible
+        run: |
+          python tools/icons/generate.py
+          git diff --exit-code -- web/public
+
+  supply-chain:
+    name: Licences and vulnerabilities
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: go.sum
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci --ignore-scripts
+        working-directory: web
+      - name: Licences of shipped dependencies
+        run: python3 tools/licenses/check.py
+      - name: govulncheck
+        run: go tool govulncheck ./...
+
+  e2e:
+    name: End-to-end (${{ matrix.os }})
+    needs: [go, web]
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: go.sum
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Build the web UI
+        working-directory: web
+        run: |
+          npm ci --ignore-scripts
+          npm run build
+      - name: Build DisplayLab with the UI embedded
+        env:
+          CGO_ENABLED: "0"
+        run: go build -trimpath -o "$RUNNER_TEMP/displaylab$(go env GOEXE)" ./cmd/displaylab
+      - name: Install Chromium for Playwright
+        working-directory: web
+        run: npx playwright install --with-deps chromium
+      - name: Playwright
+        working-directory: web
+        env:
+          E2E_REQUIRE_LAN: ${{ runner.os == 'Linux' && '1' || '' }}
+        run: DISPLAYLAB_BIN="$RUNNER_TEMP/displaylab$(go env GOEXE)" npx playwright test
+      - name: Keep the report of a failed run
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-report-${{ matrix.os }}
+          path: web/playwright-report
+          retention-days: 14
