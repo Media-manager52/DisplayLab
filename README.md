@@ -53,6 +53,8 @@ cd ..
 go build -trimpath -o displaylab ./cmd/displaylab
 ```
 
+Release archives are built by [.github/workflows/release.yml](.github/workflows/release.yml), after the full CI has passed, for Linux, macOS and Windows on amd64 and arm64. It runs when a `v*.*.*` tag is pushed, or from the Actions tab (**Release → Run workflow** with the version), which also creates the tag. `scripts/release.sh` builds the same reproducible archives locally.
+
 For UI development, run the backend with `go run ./cmd/displaylab -port 8710`, then run `npm run dev` in `web/`. Vite proxies `/api` to the backend. Open the backend's sign-in link once, and replace its port with 5173.
 
 ## Testing

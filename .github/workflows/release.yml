@@ -4,9 +4,21 @@ name: Release
 on:
   push:
     tags: ["v*.*.*"]
+  # Also from the Actions tab: creates the tag on the selected commit.
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version tag to create and release, for example v0.1.0"
+        required: true
+        type: string
 
 permissions:
   contents: read
+
+env:
+  # The version tag, from the pushed tag or the manual input. Used only
+  # through this variable (never interpolated into scripts) and validated.
+  TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}
 
 jobs:
   ci:
@@ -40,12 +52,15 @@ jobs:
         run: |
           npm ci --ignore-scripts
           npm run build
+      - name: Check the version tag
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "invalid version tag: $TAG" >&2; exit 1; }
       - name: Cross-compile and package
-        run: scripts/release.sh "${GITHUB_REF_NAME}"
+        run: scripts/release.sh "$TAG"
       - name: Add the release notes
         run: |
           mkdir -p release-meta
-          cp "docs/release-notes/${GITHUB_REF_NAME}.md" release-meta/notes.md
+          cp "docs/release-notes/${TAG}.md" release-meta/notes.md
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release
@@ -71,5 +86,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          gh release create "${GITHUB_REF_NAME}" release/dist/* --verify-tag \
-            --title "DisplayLab ${GITHUB_REF_NAME#v}" --notes-file release/release-meta/notes.md
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            where=(--target "$GITHUB_SHA")   # creates the tag on this commit
+          else
+            where=(--verify-tag)             # the pushed tag must exist
+          fi
+          gh release create "$TAG" release/dist/* "${where[@]}" \
+            --title "DisplayLab ${TAG#v}" --notes-file release/release-meta/notes.md
